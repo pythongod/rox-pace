@@ -1,7 +1,7 @@
 ---
 name: hyrox-pacing
 description: HYROX race pacing and benchmarks. Splits a goal finish time into all 8 runs and 8 stations, ranks a finish or station time against 600k+ real race results by division (Open, Pro, Doubles, Relay), and gives target splits for a percentile. Use when someone asks about HYROX pacing, split times, goal times, "is my time good", run pace per km, or station benchmarks (SkiErg, sled push, sled pull, burpee broad jumps, row, farmers carry, sandbag lunges, wall balls).
-version: 1.2.3
+version: 1.2.4
 homepage: https://rox-pace.com
 metadata: {"openclaw":{"emoji":"🏃","homepage":"https://rox-pace.com","requires":{"bins":["python3"]}}}
 ---
