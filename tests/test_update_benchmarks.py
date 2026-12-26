@@ -62,6 +62,22 @@ class UpdateBenchmarksTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.current.read_text(encoding="utf-8"), before)
 
+    def test_division_missing_finish_percentiles_is_rejected(self):
+        before = self.current.read_text(encoding="utf-8")
+        data = json.loads(before)
+        data["divisions"]["men"]["finishPercentiles"] = {}
+        result = self.run_update(json.dumps(data))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.current.read_text(encoding="utf-8"), before)
+
+    def test_station_with_non_positive_default_is_rejected(self):
+        before = self.current.read_text(encoding="utf-8")
+        data = json.loads(before)
+        data["stations"][0]["defaultSeconds"] = 0
+        result = self.run_update(json.dumps(data))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.current.read_text(encoding="utf-8"), before)
+
 
 if __name__ == "__main__":
     unittest.main()

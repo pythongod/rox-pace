@@ -20,10 +20,15 @@ from pathlib import Path
 DATA = json.loads((Path(__file__).resolve().parent.parent / "references" / "benchmarks.json").read_text())
 SIMULATOR = "https://rox-pace.com/"
 EXPLORER = "https://rox-pace.com/finish-time-explorer.html"
+# Divisions below this finisher count get an explicit sparse-data caveat.
+SPARSE_RESULTS = 100
 
 
 def parse_time(text):
-    parts = [float(p) for p in text.strip().split(":")]
+    try:
+        parts = [float(p) for p in text.strip().split(":")]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds") from exc
     if not parts or len(parts) > 3 or any(p < 0 for p in parts):
         raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds")
     seconds = 0.0
@@ -32,7 +37,29 @@ def parse_time(text):
     return round(seconds)
 
 
+def parse_percentile(text):
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid percentile {text!r}; use a number from 0 to 100") from exc
+    if not math.isfinite(value) or value < 0 or value > 100:
+        raise argparse.ArgumentTypeError(f"invalid percentile {text!r}; use a number from 0 to 100")
+    return value
+
+
+def parse_transitions(text):
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid transitions {text!r}; use a non-negative integer") from exc
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"invalid transitions {text!r}; use a non-negative integer")
+    return value
+
+
 def fmt(seconds):
+    if not math.isfinite(seconds):
+        return "n/a"
     seconds = int(round(seconds))
     h, rem = divmod(seconds, 3600)
     m, s = divmod(rem, 60)
@@ -40,7 +67,13 @@ def fmt(seconds):
 
 
 def table(percentiles):
-    rows = sorted((float(v), float(k)) for k, v in percentiles.items() if v)
+    """Return sorted (time_seconds, percentile) rows, skipping null entries."""
+    rows = []
+    for k, v in percentiles.items():
+        if v is None:
+            continue
+        rows.append((float(v), float(k)))
+    rows.sort()
     return rows
 
 
@@ -59,7 +92,9 @@ def percentile_for(seconds, percentiles):
 
 
 def time_for(percentile, percentiles):
-    rows = sorted((float(k), float(v)) for k, v in percentiles.items() if v)
+    rows = sorted((float(k), float(v)) for k, v in percentiles.items() if v is not None)
+    if not rows:
+        return math.nan
     if percentile <= rows[0][0]:
         return rows[0][1]
     if percentile >= rows[-1][0]:
@@ -77,6 +112,19 @@ def division(name):
     return divisions[name]
 
 
+def sparse_note(div):
+    results = div.get("results") or 0
+    if results < SPARSE_RESULTS:
+        return f"  note: only {results:,} finishers in this division; treat ranks as rough."
+    return None
+
+
+def fmt_top_percent(p):
+    if not math.isfinite(p):
+        return "n/a (no percentile data)"
+    return f"about top {round(p)}%"
+
+
 def plan(args):
     """Split a goal time across the 16 segments in proportion to the site's default model."""
     stations = DATA["stations"]
@@ -85,11 +133,18 @@ def plan(args):
     if available <= 0:
         sys.exit("goal must cover the transition allowance")
     weight = sum(s["defaultSeconds"] for s in stations)
+    if weight <= 0:
+        sys.exit("station model has no positive defaultSeconds")
     exact = [available * s["defaultSeconds"] / weight for s in stations]
     alloc = [math.floor(x) for x in exact]
     leftover = available - sum(alloc)
+    if leftover < 0:
+        # Float edge case: never slice with a negative leftover (that would drop rows).
+        sys.exit("could not allocate goal across stations")
     for i in sorted(range(len(stations)), key=lambda i: (-(exact[i] - alloc[i]), i))[:leftover]:
         alloc[i] += 1
+    if sum(alloc) != available:
+        sys.exit("could not allocate goal across stations")
     print(f"Goal {fmt(args.goal)} (transitions {args.transitions}s x {workouts} stations)")
     elapsed = 0
     for station, seconds in zip(stations, alloc):
@@ -103,7 +158,10 @@ def plan(args):
 def percentile(args):
     div = division(args.division)
     p = percentile_for(args.time, div["finishPercentiles"])
-    print(f"{fmt(args.time)} in {div['label']}: about top {round(p)}% of {div['results']:,} finishers")
+    print(f"{fmt(args.time)} in {div['label']}: {fmt_top_percent(p)} of {div['results']:,} finishers")
+    note = sparse_note(div)
+    if note:
+        print(note)
     print(f"Explore the full distribution: {EXPLORER}")
 
 
@@ -113,20 +171,30 @@ def station(args):
     if not table_:
         sys.exit(f"no data for {args.station!r}; ids: {', '.join(s['id'] for s in DATA['stations'])}")
     p = percentile_for(args.time, table_)
-    print(f"{args.station} {fmt(args.time)} in {div['label']}: about top {round(p)}%")
-    print(f"  median {fmt(time_for(50, table_))}, top 25% {fmt(time_for(25, table_))}, top 10% {fmt(time_for(10, table_))}")
+    print(f"{args.station} {fmt(args.time)} in {div['label']}: {fmt_top_percent(p)}")
+    med, p25, p10 = time_for(50, table_), time_for(25, table_), time_for(10, table_)
+    print(f"  median {fmt(med)}, top 25% {fmt(p25)}, top 10% {fmt(p10)}")
+    note = sparse_note(div)
+    if note:
+        print(note)
     print(f"Compare every station: {SIMULATOR}")
 
 
 def target(args):
     div = division(args.division)
-    t = time_for(args.percentile, div["finishPercentiles"])
+    finish = div["finishPercentiles"]
+    t = time_for(args.percentile, finish)
+    if not math.isfinite(t):
+        sys.exit(f"no finish-time data for {div['label']}")
     print(f"Top {args.percentile:g}% in {div['label']}: finish in about {fmt(t)}")
     for st in DATA["stations"]:
         table_ = div["stationPercentiles"].get(st["id"])
         if table_:
             print(f"  {st['name']:<18} {fmt(time_for(args.percentile, table_)):>7}")
     print("Station times are each station's own percentile, so they do not sum to the finish time.")
+    note = sparse_note(div)
+    if note:
+        print(note)
     print(f"Build a full race plan: {SIMULATOR}")
 
 
@@ -136,12 +204,17 @@ def divisions(_args):
     print(f"Data: {DATA['sampleSize']:,} results, {DATA['eventCount']} events, generated {DATA['generatedAt'][:10]} ({DATA['source']})")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("plan", help="split a goal finish time into 16 segments")
     p.add_argument("goal", type=parse_time)
-    p.add_argument("--transitions", type=int, default=65, help="seconds per station spent in the Roxzone (default 65, like rox-pace.com)")
+    p.add_argument(
+        "--transitions",
+        type=parse_transitions,
+        default=65,
+        help="seconds per station spent in the Roxzone (default 65, like rox-pace.com)",
+    )
     p.set_defaults(func=plan)
     p = sub.add_parser("percentile", help="where a finish time ranks")
     p.add_argument("time", type=parse_time)
@@ -153,11 +226,11 @@ def main():
     p.add_argument("--division", default="men")
     p.set_defaults(func=station)
     p = sub.add_parser("target", help="finish and station times for a target percentile")
-    p.add_argument("percentile", type=float)
+    p.add_argument("percentile", type=parse_percentile)
     p.add_argument("--division", default="men")
     p.set_defaults(func=target)
     sub.add_parser("divisions", help="list divisions").set_defaults(func=divisions)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.func(args)
 
 
