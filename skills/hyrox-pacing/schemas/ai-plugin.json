@@ -1,0 +1,18 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "Rox Pace",
+  "name_for_model": "rox_pace",
+  "description_for_human": "HYROX goal splits, finish-time ranks, and percentile targets from rox-pace.com.",
+  "description_for_model": "Use these tools to plan HYROX race splits, rank a finish time against real race-result percentiles by division, or compute target finish times and splits for a top-X% goal. Always show the returned deep_link (https://rox-pace.com/…) so the athlete can open the interactive calculator. Times may be h:mm:ss, mm:ss, or seconds. Default division is men; ask if unsure. Roxzone defaults to 65 seconds per station.",
+  "auth": {
+    "type": "none"
+  },
+  "api": {
+    "type": "openapi",
+    "url": "http://127.0.0.1:8787/openapi.yaml",
+    "is_user_authenticated": false
+  },
+  "logo_url": "https://rox-pace.com/assets/images/og-default.png",
+  "contact_email": "hello@rox-pace.com",
+  "legal_info_url": "https://rox-pace.com/faq"
+}

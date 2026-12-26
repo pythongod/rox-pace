@@ -1,0 +1,84 @@
+{
+  "name": "rox-pace",
+  "description": "HYROX pacing tools backed by rox-pace.com race-result percentiles. Local data only; every response includes a https://rox-pace.com/ deep link.",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "plan_target_time",
+        "description": "Split a target HYROX finish time into run, station, and Roxzone splits for a division using the Rox Pace model. Returns structured splits that sum to the goal and a https://rox-pace.com/?s=… deep link.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["goal"],
+          "properties": {
+            "goal": {
+              "type": ["string", "number"],
+              "description": "Goal finish time as h:mm:ss, mm:ss, or seconds (e.g. \"1:25:00\")."
+            },
+            "division": {
+              "type": "string",
+              "description": "Division id (men, women, menPro, womenPro, eliteMen, eliteWomen, doubles*, relay*, adaptive). Default men."
+            },
+            "transitions": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Roxzone seconds per station (default 65, matching rox-pace.com)."
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "rank_finish_time",
+        "description": "Determine the approximate top-X% / bracket rank for a HYROX finish time in a division. Returns a https://rox-pace.com/finish-time-explorer deep link.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["time"],
+          "properties": {
+            "time": {
+              "type": ["string", "number"],
+              "description": "Finish time as h:mm:ss, mm:ss, or seconds."
+            },
+            "division": {
+              "type": "string",
+              "description": "Division id. Default men."
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "target_splits_for_percentile",
+        "description": "Compute the target finish time for the top X% in a division and the matching Rox Pace run/station/Roxzone plan (splits sum to the finish). Includes a https://rox-pace.com/ deep link.",
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["percentile"],
+          "properties": {
+            "percentile": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 99,
+              "description": "Top X percent target (lower is faster), e.g. 25 for top 25%."
+            },
+            "division": {
+              "type": "string",
+              "description": "Division id. Default men."
+            },
+            "transitions": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Roxzone seconds per station (default 65)."
+            }
+          }
+        }
+      }
+    }
+  ]
+}

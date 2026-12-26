@@ -1,0 +1,40 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Bash(git push --force *)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(git push -f *)",
+      "Bash(git push * --force *)",
+      "Bash(git push * -f *)",
+      "Bash(* deploy *)",
+      "Bash(* publish *)",
+      "Bash(npm publish *)",
+      "Bash(pnpm publish *)",
+      "Bash(yarn publish *)",
+      "Bash(twine upload *)",
+      "Bash(gh release create *)",
+      "Bash(gh release upload *)",
+      "Bash(vercel --prod *)",
+      "Bash(wrangler publish *)",
+      "Bash(wrangler deploy *)",
+      "Bash(fly deploy *)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-run-tests.sh",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
