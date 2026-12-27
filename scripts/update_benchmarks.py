@@ -32,12 +32,19 @@ def _require_percentile_table(label: str, table: object) -> None:
     usable = 0
     for key, value in table.items():
         try:
-            float(key)
+            percentile = float(key)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"{label} has a non-numeric percentile key {key!r}") from exc
+        if not math.isfinite(percentile) or percentile < 0 or percentile > 100:
+            raise ValueError(f"{label} has an out-of-range percentile key {key!r}")
         if value is None:
             continue
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(float(value)):
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(float(value))
+            or value <= 0
+        ):
             raise ValueError(f"{label} has a non-numeric time for percentile {key!r}")
         usable += 1
     if usable == 0:
@@ -58,7 +65,13 @@ def validate(data: object) -> None:
         for field in ("id", "name", "category", "defaultSeconds"):
             if field not in station:
                 raise ValueError(f"station missing {field}")
-        if not isinstance(station["defaultSeconds"], (int, float)) or station["defaultSeconds"] <= 0:
+        default_seconds = station["defaultSeconds"]
+        if (
+            not isinstance(default_seconds, (int, float))
+            or isinstance(default_seconds, bool)
+            or not math.isfinite(float(default_seconds))
+            or default_seconds <= 0
+        ):
             raise ValueError(f"station {station.get('id')!r} needs a positive defaultSeconds")
         if station["category"] not in ("run", "station"):
             raise ValueError(f"station {station.get('id')!r} has unknown category")
@@ -70,7 +83,8 @@ def validate(data: object) -> None:
             raise ValueError(f"division {name!r} must be an object")
         if not isinstance(div.get("label"), str) or not div["label"]:
             raise ValueError(f"division {name!r} is missing a label")
-        if not isinstance(div.get("results"), int) or div["results"] < 0:
+        results = div.get("results")
+        if not isinstance(results, int) or isinstance(results, bool) or results < 0:
             raise ValueError(f"division {name!r} needs a non-negative results count")
         _require_percentile_table(f"division {name!r} finish", div.get("finishPercentiles"))
         station_tables = div.get("stationPercentiles")

@@ -29,7 +29,7 @@ def parse_time(text):
         parts = [float(p) for p in text.strip().split(":")]
     except ValueError as exc:
         raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds") from exc
-    if not parts or len(parts) > 3 or any(p < 0 for p in parts):
+    if not parts or len(parts) > 3 or any(not math.isfinite(p) or p < 0 for p in parts):
         raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds")
     seconds = 0.0
     for part in parts:

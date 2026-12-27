@@ -78,6 +78,38 @@ class UpdateBenchmarksTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.current.read_text(encoding="utf-8"), before)
 
+    def _reject_mutated(self, mutate):
+        before = self.current.read_text(encoding="utf-8")
+        data = json.loads(before)
+        mutate(data)
+        result = self.run_update(json.dumps(data))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.current.read_text(encoding="utf-8"), before)
+
+    def test_bool_nan_and_infinity_defaults_are_rejected(self):
+        for value in (True, False, float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                self._reject_mutated(lambda data, value=value: data["stations"][0].__setitem__("defaultSeconds", value))
+
+    def test_bool_results_counts_are_rejected(self):
+        for value in (True, False):
+            with self.subTest(value=value):
+                self._reject_mutated(lambda data, value=value: data["divisions"]["men"].__setitem__("results", value))
+
+    def test_non_finite_or_out_of_range_percentile_keys_are_rejected(self):
+        for key in ("nan", "inf", "-1", "101"):
+            with self.subTest(key=key):
+                self._reject_mutated(
+                    lambda data, key=key: data["divisions"]["men"]["finishPercentiles"].__setitem__(key, 1000)
+                )
+
+    def test_non_positive_percentile_times_are_rejected(self):
+        for value in (0, -5):
+            with self.subTest(value=value):
+                self._reject_mutated(
+                    lambda data, value=value: data["divisions"]["men"]["finishPercentiles"].__setitem__("50", value)
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

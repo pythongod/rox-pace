@@ -60,10 +60,22 @@ class HyroxPaceTests(unittest.TestCase):
         self.assertEqual(self.hp.parse_time("1:25:00.6"), 5101)
 
     def test_parse_time_rejects_invalid_input_with_a_clear_error(self):
-        for text in ("", ":", "abc", "1:2:3:4", "-1:00", "1:-1"):
+        for text in ("", ":", "abc", "1:2:3:4", "-1:00", "1:-1", "inf", "nan", "1:nan", "1:inf", "-inf"):
             with self.subTest(text=text):
                 with self.assertRaises(argparse.ArgumentTypeError):
                     self.hp.parse_time(text)
+        for cmd in (
+            ("plan", "inf"),
+            ("percentile", "inf"),
+            ("station", "wall-balls", "inf"),
+            ("plan", "nan"),
+            ("percentile", "nan"),
+        ):
+            with self.subTest(cmd=cmd):
+                result = pace(*cmd, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn("invalid time", result.stderr)
 
     def test_parse_percentile_rejects_nan_and_out_of_range(self):
         self.assertEqual(self.hp.parse_percentile("25"), 25.0)
@@ -114,6 +126,31 @@ class HyroxPaceTests(unittest.TestCase):
         target_out = pace("target", "25", "--division", "men").stdout
         self.assertIn("Top 25%", target_out)
         self.assertIn("do not sum", target_out)
+
+    def test_missing_data_formats_as_na(self):
+        self.assertEqual(self.hp.fmt(math.nan), "n/a")
+        self.assertEqual(self.hp.fmt(math.inf), "n/a")
+        self.assertEqual(self.hp.fmt_top_percent(math.nan), "n/a (no percentile data)")
+        self.assertEqual(self.hp.fmt_top_percent(math.inf), "n/a (no percentile data)")
+
+    def test_target_exits_cleanly_when_finish_percentiles_are_empty(self):
+        original = self.hp.DATA
+        try:
+            self.hp.DATA = {
+                **original,
+                "divisions": {
+                    **original["divisions"],
+                    "men": {
+                        **original["divisions"]["men"],
+                        "finishPercentiles": {},
+                    },
+                },
+            }
+            with self.assertRaises(SystemExit) as raised:
+                self.hp.target(argparse.Namespace(percentile=25, division="men"))
+            self.assertIn("no finish-time data", str(raised.exception))
+        finally:
+            self.hp.DATA = original
 
 
 if __name__ == "__main__":
