@@ -23,8 +23,11 @@ EXPLORER = "https://rox-pace.com/finish-time-explorer.html"
 
 
 def parse_time(text):
-    parts = [float(p) for p in text.strip().split(":")]
-    if not parts or len(parts) > 3 or any(p < 0 for p in parts):
+    try:
+        parts = [float(p) for p in text.strip().split(":")]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds") from exc
+    if not parts or len(parts) > 3 or any(not math.isfinite(p) or p < 0 for p in parts):
         raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds")
     seconds = 0.0
     for part in parts:
@@ -60,6 +63,8 @@ def percentile_for(seconds, percentiles):
 
 def time_for(percentile, percentiles):
     rows = sorted((float(k), float(v)) for k, v in percentiles.items() if v)
+    if not rows:
+        return math.nan
     if percentile <= rows[0][0]:
         return rows[0][1]
     if percentile >= rows[-1][0]:
@@ -73,7 +78,7 @@ def time_for(percentile, percentiles):
 def division(name):
     divisions = DATA["divisions"]
     if name not in divisions:
-        raise KeyError(f"unknown division {name!r}; choose from: {', '.join(divisions)}")
+        raise ValueError(f"unknown division {name!r}; choose from: {', '.join(divisions)}")
     return divisions[name]
 
 
@@ -85,8 +90,8 @@ def allocate_plan(goal_seconds, transitions=65):
     """
     stations = DATA["stations"]
     workouts = sum(1 for s in stations if s["category"] == "station")
-    if transitions < 0:
-        raise ValueError("transitions must be >= 0")
+    if isinstance(transitions, bool) or not isinstance(transitions, int) or transitions < 0:
+        raise ValueError("transitions must be a non-negative integer")
     available = goal_seconds - workouts * transitions
     if available <= 0:
         raise ValueError("goal must cover the transition allowance")
@@ -119,7 +124,7 @@ def plan(args):
 def percentile(args):
     try:
         div = division(args.division)
-    except KeyError as exc:
+    except ValueError as exc:
         sys.exit(str(exc))
     p = percentile_for(args.time, div["finishPercentiles"])
     print(f"{fmt(args.time)} in {div['label']}: about top {round(p)}% of {div['results']:,} finishers")
@@ -129,7 +134,7 @@ def percentile(args):
 def station(args):
     try:
         div = division(args.division)
-    except KeyError as exc:
+    except ValueError as exc:
         sys.exit(str(exc))
     table_ = div["stationPercentiles"].get(args.station)
     if not table_:
@@ -143,7 +148,7 @@ def station(args):
 def target(args):
     try:
         div = division(args.division)
-    except KeyError as exc:
+    except ValueError as exc:
         sys.exit(str(exc))
     t = time_for(args.percentile, div["finishPercentiles"])
     print(f"Top {args.percentile:g}% in {div['label']}: finish in about {fmt(t)}")

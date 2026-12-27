@@ -65,6 +65,7 @@ paths:
           in: query
           schema:
             type: integer
+            minimum: 0
             default: 65
       responses:
         "200":
@@ -152,6 +153,8 @@ paths:
           required: true
           schema:
             type: number
+            minimum: 1
+            maximum: 99
             example: 25
         - name: division
           in: query
@@ -161,6 +164,7 @@ paths:
           in: query
           schema:
             type: integer
+            minimum: 0
             default: 65
       responses:
         "200":

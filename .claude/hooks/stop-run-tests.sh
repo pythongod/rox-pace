@@ -26,7 +26,7 @@ try:
 except json.JSONDecodeError:
     print("0")
     raise SystemExit
-active = data.get("stop_hook_active")
+active = data.get("stop_hook_active") if isinstance(data, dict) else False
 print("1" if active in (True, "true", "True", 1, "1") else "0")
 '
 )"

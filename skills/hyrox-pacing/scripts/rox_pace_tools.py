@@ -16,6 +16,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +32,8 @@ SIMULATOR = f"{SITE}/"
 EXPLORER = f"{SITE}/finish-time-explorer"
 BENCHMARKS = f"{SITE}/benchmarks"
 DEFAULT_TRANSITIONS = 65
+MAX_BODY_BYTES = 64 * 1024
+_INTEGER_TEXT = re.compile(r"[0-9]+$")
 
 # Codes used by rox-pace.com short share links (?s=2.… .t65-dM).
 SHARE_DIVISION_CODES = {
@@ -55,26 +58,60 @@ class ToolError(ValueError):
 def _require_division(name: str) -> dict[str, Any]:
     try:
         return pace.division(name)
-    except KeyError as exc:
+    except ValueError as exc:
         raise ToolError(str(exc)) from exc
 
 
 def _parse_clock(text: str | int | float) -> int:
+    if isinstance(text, bool):
+        raise ToolError("time must be a clock string or a positive number of seconds")
     if isinstance(text, (int, float)):
-        seconds = int(round(float(text)))
+        try:
+            numeric = float(text)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ToolError("time must be a finite number of seconds") from exc
+        if not math.isfinite(numeric):
+            raise ToolError("time must be a finite number of seconds")
+        try:
+            seconds = int(round(numeric))
+        except (OverflowError, ValueError) as exc:
+            raise ToolError("time must be a finite number of seconds") from exc
         if seconds <= 0:
             raise ToolError("time must be positive")
         return seconds
     try:
         seconds = pace.parse_time(str(text))
-    except (TypeError, ValueError, argparse.ArgumentTypeError) as exc:
+    except (TypeError, ValueError, OverflowError, argparse.ArgumentTypeError) as exc:
         raise ToolError(str(exc)) from exc
     if seconds <= 0:
         raise ToolError("time must be positive")
     return seconds
 
 
+def _parse_transitions(value: Any) -> int:
+    if isinstance(value, bool) or value is None:
+        raise ToolError("transitions must be a non-negative integer")
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise ToolError("transitions must be a non-negative integer")
+        parsed = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not _INTEGER_TEXT.fullmatch(text):
+            raise ToolError("transitions must be a non-negative integer")
+        parsed = int(text)
+    else:
+        raise ToolError("transitions must be a non-negative integer")
+    if parsed < 0:
+        raise ToolError("transitions must be a non-negative integer")
+    return parsed
+
+
 def _finite_percentile(value: float) -> float:
+    if isinstance(value, bool):
+        raise ToolError("percentile must be a number")
     try:
         percentile = float(value)
     except (TypeError, ValueError) as exc:
@@ -168,8 +205,7 @@ def plan_target_time(
     transitions: int = DEFAULT_TRANSITIONS,
 ) -> dict[str, Any]:
     """Split a target HYROX finish into run + station + Roxzone splits."""
-    if transitions < 0:
-        raise ToolError("transitions must be >= 0")
+    transitions = _parse_transitions(transitions)
     goal_seconds = _parse_clock(goal)
     div = _require_division(division)
     try:
@@ -233,8 +269,7 @@ def target_splits_for_percentile(
     transitions: int = DEFAULT_TRANSITIONS,
 ) -> dict[str, Any]:
     """Target finish time and planned splits for the top X% in a division."""
-    if transitions < 0:
-        raise ToolError("transitions must be >= 0")
+    transitions = _parse_transitions(transitions)
     top = _finite_percentile(percentile)
     div = _require_division(division)
     finish_seconds = pace.time_for(top, div["finishPercentiles"])
@@ -290,13 +325,24 @@ def _json_response(handler: BaseHTTPRequestHandler, status: int, payload: dict[s
 
 
 def _read_json(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
-    length = int(handler.headers.get("Content-Length") or 0)
+    raw_length = handler.headers.get("Content-Length")
+    if raw_length is None or raw_length == "":
+        length = 0
+    else:
+        try:
+            length = int(raw_length)
+        except ValueError as exc:
+            raise ToolError("invalid Content-Length") from exc
+    if length < 0:
+        raise ToolError("invalid Content-Length")
+    if length > MAX_BODY_BYTES:
+        raise ToolError(f"request body exceeds {MAX_BODY_BYTES} bytes")
     raw = handler.rfile.read(length) if length else b"{}"
     if not raw:
         return {}
     try:
         data = json.loads(raw.decode("utf-8"))
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ToolError(f"invalid JSON body: {exc}") from exc
     if not isinstance(data, dict):
         raise ToolError("JSON body must be an object")
@@ -318,6 +364,12 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             self.end_headers()
 
         def do_GET(self) -> None:  # noqa: N802
+            try:
+                self._do_GET()
+            except Exception:
+                _json_response(self, 500, {"error": "internal error"})
+
+        def _do_GET(self) -> None:
             parsed = urlparse(self.path)
             if parsed.path in ("/", "/health"):
                 _json_response(
@@ -333,12 +385,11 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 return
             if parsed.path == "/openapi.yaml":
                 schema = Path(__file__).resolve().parents[1] / "schemas" / "openapi.yaml"
-                body = schema.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/yaml; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self._send_bytes(200, schema.read_bytes(), "application/yaml; charset=utf-8")
+                return
+            if parsed.path == "/.well-known/ai-plugin.json":
+                plugin = Path(__file__).resolve().parents[1] / "schemas" / "ai-plugin.json"
+                self._send_bytes(200, plugin.read_bytes(), "application/json; charset=utf-8")
                 return
             qs = {k: v[0] for k, v in parse_qs(parsed.query).items()}
             self._dispatch(parsed.path, qs)
@@ -350,7 +401,18 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             except ToolError as exc:
                 _json_response(self, 400, {"error": str(exc)})
                 return
+            except Exception:
+                _json_response(self, 500, {"error": "internal error"})
+                return
             self._dispatch(parsed.path, payload)
+
+        def _send_bytes(self, status: int, body: bytes, content_type: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
 
         def _dispatch(self, path: str, payload: dict[str, Any]) -> None:
             name = path.strip("/").replace("-", "_")
@@ -364,6 +426,9 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 return
             except ToolError as exc:
                 _json_response(self, 400, {"error": str(exc)})
+                return
+            except Exception:
+                _json_response(self, 500, {"error": "internal error"})
                 return
             _json_response(self, 200, result)
 

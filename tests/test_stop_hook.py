@@ -31,7 +31,7 @@ class StopHookTests(unittest.TestCase):
                 encoding="utf-8",
             )
             result = subprocess.run(
-                ["bash", str(HOOK)],
+                [str(HOOK)],
                 input=json.dumps({"stop_hook_active": False}),
                 text=True,
                 capture_output=True,
@@ -74,6 +74,27 @@ class StopHookTests(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("Tests failed", result.stderr)
+
+    def test_non_object_json_stdin_does_not_crash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            green = Path(tmp)
+            (green / "tests").mkdir()
+            (green / "tests" / "test_ok.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            for payload in ("null", "[]", '"hello"', "123"):
+                with self.subTest(payload=payload):
+                    result = subprocess.run(
+                        [str(HOOK)],
+                        input=payload,
+                        text=True,
+                        capture_output=True,
+                        env=self.hook_env(green),
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertNotIn("AttributeError", result.stderr)
 
 
 if __name__ == "__main__":
