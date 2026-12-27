@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -25,16 +26,72 @@ MARKETPLACE = Path(".claude-plugin/marketplace.json")
 STATION_COUNT = 16
 
 
+def _require_percentile_table(label: str, table: object) -> None:
+    if not isinstance(table, dict) or not table:
+        raise ValueError(f"{label} percentile table is missing or empty")
+    usable = 0
+    for key, value in table.items():
+        try:
+            percentile = float(key)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} has a non-numeric percentile key {key!r}") from exc
+        if not math.isfinite(percentile) or percentile < 0 or percentile > 100:
+            raise ValueError(f"{label} has an out-of-range percentile key {key!r}")
+        if value is None:
+            continue
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(float(value))
+            or value <= 0
+        ):
+            raise ValueError(f"{label} has a non-numeric time for percentile {key!r}")
+        usable += 1
+    if usable == 0:
+        raise ValueError(f"{label} has no usable percentile times")
+
+
 def validate(data: object) -> None:
     if not isinstance(data, dict):
         raise ValueError("not a JSON object")
     if not isinstance(data.get("generatedAt"), str):
         raise ValueError("generatedAt is missing")
-    if not isinstance(data.get("stations"), list) or len(data["stations"]) != STATION_COUNT:
+    stations = data.get("stations")
+    if not isinstance(stations, list) or len(stations) != STATION_COUNT:
         raise ValueError(f"expected {STATION_COUNT} stations")
+    for station in stations:
+        if not isinstance(station, dict):
+            raise ValueError("stations must be objects")
+        for field in ("id", "name", "category", "defaultSeconds"):
+            if field not in station:
+                raise ValueError(f"station missing {field}")
+        default_seconds = station["defaultSeconds"]
+        if (
+            not isinstance(default_seconds, (int, float))
+            or isinstance(default_seconds, bool)
+            or not math.isfinite(float(default_seconds))
+            or default_seconds <= 0
+        ):
+            raise ValueError(f"station {station.get('id')!r} needs a positive defaultSeconds")
+        if station["category"] not in ("run", "station"):
+            raise ValueError(f"station {station.get('id')!r} has unknown category")
     divisions = data.get("divisions")
     if not isinstance(divisions, dict) or "men" not in divisions:
         raise ValueError("divisions are missing")
+    for name, div in divisions.items():
+        if not isinstance(div, dict):
+            raise ValueError(f"division {name!r} must be an object")
+        if not isinstance(div.get("label"), str) or not div["label"]:
+            raise ValueError(f"division {name!r} is missing a label")
+        results = div.get("results")
+        if not isinstance(results, int) or isinstance(results, bool) or results < 0:
+            raise ValueError(f"division {name!r} needs a non-negative results count")
+        _require_percentile_table(f"division {name!r} finish", div.get("finishPercentiles"))
+        station_tables = div.get("stationPercentiles")
+        if not isinstance(station_tables, dict):
+            raise ValueError(f"division {name!r} stationPercentiles are missing")
+        for station_id, table in station_tables.items():
+            _require_percentile_table(f"division {name!r} station {station_id!r}", table)
 
 
 def bump_patch(version: str) -> str:
