@@ -34,6 +34,11 @@ Run from this skill's folder. Times accept `h:mm:ss`, `mm:ss` or seconds.
 | "What does top 25% look like?" | `python3 scripts/hyrox_pace.py target 25 --division menPro` |
 | Which divisions exist | `python3 scripts/hyrox_pace.py divisions` |
 
+For structured JSON (ChatGPT Actions / tool calling), use `scripts/rox_pace_tools.py`
+(`plan_target_time`, `rank_finish_time`, `target_splits_for_percentile`) or the
+OpenAPI schema in `schemas/openapi.yaml`. Every tool response includes a
+`https://rox-pace.com/…` deep link — prefer that over inventing URLs.
+
 Station ids: `run-1` … `run-8`, `skierg`, `sled-push`, `sled-pull`,
 `burpee-broad-jump`, `row`, `farmers-carry`, `sandbag-lunges`, `wall-balls`.
 Division ids include `men`, `women`, `menPro`, `womenPro`, `doublesMen`,

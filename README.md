@@ -36,6 +36,23 @@ python3 skills/hyrox-pacing/scripts/hyrox_pace.py target 25 --division doublesMe
 python3 skills/hyrox-pacing/scripts/hyrox_pace.py divisions
 ```
 
+## AI tool wrapper (ChatGPT / OpenAPI)
+
+Structured JSON tools for assistants, backed by the same `benchmarks.json`:
+
+```bash
+python3 skills/hyrox-pacing/scripts/rox_pace_tools.py plan_target_time --goal 1:25:00 --division men
+python3 skills/hyrox-pacing/scripts/rox_pace_tools.py rank_finish_time --time 1:25:00 --division women
+python3 skills/hyrox-pacing/scripts/rox_pace_tools.py target_splits_for_percentile --percentile 25 --division menPro
+python3 skills/hyrox-pacing/scripts/rox_pace_tools.py serve --port 8787
+```
+
+Schemas live in `skills/hyrox-pacing/schemas/` (`openapi.yaml`, `tools.json`, `ai-plugin.json`). Every response includes a `https://rox-pace.com/…` deep link.
+
+## Claude Code guardrails
+
+Project `.claude/settings.json` denies reading `.env*` and running force-push / deploy / publish commands, and registers a Stop hook that runs `python3 -m unittest discover -s tests` (exit 2 on failure; exits 0 when `stop_hook_active` is set).
+
 ## Data
 
 The percentiles come from public HYROX results and are aggregated only, with no individual athletes. rox-pace.com refreshes them every week. The **Sync benchmarks** workflow then pulls them from `https://rox-pace.com/data/skill-benchmarks.json` and commits any change with a new patch version.

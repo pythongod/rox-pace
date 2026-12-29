@@ -1,0 +1,366 @@
+openapi: 3.1.0
+info:
+  title: Rox Pace HYROX AI Tools
+  description: |
+    ChatGPT-Actions / OpenAPI surface for the Rox Pace HYROX pacing model.
+    Backed by the same local benchmarks.json data as the hyrox-pacing skill
+    (no account or API key). Deep links always point at https://rox-pace.com/.
+  version: 1.0.0
+  contact:
+    name: Rox Pace
+    url: https://rox-pace.com
+servers:
+  - url: http://127.0.0.1:8787
+    description: Local stdlib server (`python3 skills/hyrox-pacing/scripts/rox_pace_tools.py serve`)
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Service health and available tools
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+  /plan_target_time:
+    post:
+      operationId: plan_target_time
+      summary: Split a target HYROX finish into run, station, and Roxzone splits
+      description: |
+        Allocates a goal finish time across the 8 runs and 8 stations using the
+        Rox Pace default model, reserving Roxzone seconds per station (default 65).
+        Response includes a https://rox-pace.com/?s=… deep link with the plan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanTargetTimeRequest"
+      responses:
+        "200":
+          description: Structured race plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanTargetTimeResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: plan_target_time_get
+      summary: Split a target HYROX finish (query params)
+      parameters:
+        - name: goal
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "1:25:00"
+        - name: division
+          in: query
+          schema:
+            $ref: "#/components/schemas/DivisionId"
+        - name: transitions
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 65
+      responses:
+        "200":
+          description: Structured race plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanTargetTimeResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+  /rank_finish_time:
+    post:
+      operationId: rank_finish_time
+      summary: Rank a finish time against division percentiles
+      description: |
+        Returns the approximate top-X% bracket for a finish time in a division,
+        with a https://rox-pace.com/finish-time-explorer deep link.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RankFinishTimeRequest"
+      responses:
+        "200":
+          description: Rank result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RankFinishTimeResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: rank_finish_time_get
+      summary: Rank a finish time (query params)
+      parameters:
+        - name: time
+          in: query
+          required: true
+          schema:
+            type: string
+            example: "1:25:00"
+        - name: division
+          in: query
+          schema:
+            $ref: "#/components/schemas/DivisionId"
+      responses:
+        "200":
+          description: Rank result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RankFinishTimeResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+  /target_splits_for_percentile:
+    post:
+      operationId: target_splits_for_percentile
+      summary: Target finish time and splits for top X% in a division
+      description: |
+        Looks up the finish time for a top-X% target, then builds a plan whose
+        run + station + Roxzone splits sum to that finish. Deep link points at
+        the interactive calculator on https://rox-pace.com/.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TargetSplitsRequest"
+      responses:
+        "200":
+          description: Target finish and plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetSplitsResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: target_splits_for_percentile_get
+      summary: Target finish and splits (query params)
+      parameters:
+        - name: percentile
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: 1
+            maximum: 99
+            example: 25
+        - name: division
+          in: query
+          schema:
+            $ref: "#/components/schemas/DivisionId"
+        - name: transitions
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 65
+      responses:
+        "200":
+          description: Target finish and plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TargetSplitsResponse"
+        "400":
+          $ref: "#/components/responses/Error"
+components:
+  responses:
+    Error:
+      description: Validation or lookup error
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: string
+  schemas:
+    DivisionId:
+      type: string
+      description: Division id from benchmarks.json
+      enum:
+        - men
+        - women
+        - menPro
+        - womenPro
+        - eliteMen
+        - eliteWomen
+        - doublesMen
+        - doublesWomen
+        - doublesMixed
+        - doublesMenPro
+        - doublesWomenPro
+        - doublesMixedPro
+        - relayMen
+        - relayWomen
+        - relayMixed
+        - adaptive
+      default: men
+      example: men
+    PlanTargetTimeRequest:
+      type: object
+      required: [goal]
+      properties:
+        goal:
+          oneOf:
+            - type: string
+              example: "1:25:00"
+            - type: number
+              example: 5100
+          description: Goal finish time (h:mm:ss, mm:ss, or seconds)
+        division:
+          $ref: "#/components/schemas/DivisionId"
+        transitions:
+          type: integer
+          minimum: 0
+          default: 65
+          description: Roxzone seconds reserved per station
+    RankFinishTimeRequest:
+      type: object
+      required: [time]
+      properties:
+        time:
+          oneOf:
+            - type: string
+              example: "1:25:00"
+            - type: number
+          description: Finish time to rank
+        division:
+          $ref: "#/components/schemas/DivisionId"
+    TargetSplitsRequest:
+      type: object
+      required: [percentile]
+      properties:
+        percentile:
+          type: number
+          minimum: 1
+          maximum: 99
+          example: 25
+          description: Top X percent target (lower is faster)
+        division:
+          $ref: "#/components/schemas/DivisionId"
+        transitions:
+          type: integer
+          minimum: 0
+          default: 65
+    PlanTotals:
+      type: object
+      properties:
+        run_seconds:
+          type: integer
+        run_time:
+          type: string
+        station_seconds:
+          type: integer
+        station_time:
+          type: string
+        roxzone_seconds:
+          type: integer
+        roxzone_time:
+          type: string
+        transitions_per_station:
+          type: integer
+        average_run_pace_per_km:
+          type: string
+        segments:
+          type: array
+          items:
+            type: object
+    PlanTargetTimeResponse:
+      allOf:
+        - $ref: "#/components/schemas/PlanTotals"
+        - type: object
+          required: [tool, deep_link]
+          properties:
+            tool:
+              const: plan_target_time
+            goal_seconds:
+              type: integer
+            goal_time:
+              type: string
+            division:
+              type: string
+            division_label:
+              type: string
+            results:
+              type: integer
+            approx_top_percent:
+              type: [number, "null"]
+            deep_link:
+              type: string
+              pattern: "^https://rox-pace\\.com/"
+            related_links:
+              type: object
+            data_generated_at:
+              type: string
+    RankFinishTimeResponse:
+      type: object
+      required: [tool, deep_link, approx_top_percent, bracket]
+      properties:
+        tool:
+          const: rank_finish_time
+        finish_seconds:
+          type: integer
+        finish_time:
+          type: string
+        division:
+          type: string
+        division_label:
+          type: string
+        results:
+          type: integer
+        approx_top_percent:
+          type: number
+        bracket:
+          type: string
+        deep_link:
+          type: string
+          pattern: "^https://rox-pace\\.com/"
+        related_links:
+          type: object
+        data_generated_at:
+          type: string
+        note:
+          type: string
+    TargetSplitsResponse:
+      allOf:
+        - $ref: "#/components/schemas/PlanTotals"
+        - type: object
+          required: [tool, deep_link, finish_time, percentile]
+          properties:
+            tool:
+              const: target_splits_for_percentile
+            percentile:
+              type: number
+            division:
+              type: string
+            division_label:
+              type: string
+            results:
+              type: integer
+            finish_seconds:
+              type: integer
+            finish_time:
+              type: string
+            deep_link:
+              type: string
+              pattern: "^https://rox-pace\\.com/"
+            related_links:
+              type: object
+            data_generated_at:
+              type: string
+            note:
+              type: string

@@ -23,8 +23,11 @@ EXPLORER = "https://rox-pace.com/finish-time-explorer.html"
 
 
 def parse_time(text):
-    parts = [float(p) for p in text.strip().split(":")]
-    if not parts or len(parts) > 3 or any(p < 0 for p in parts):
+    try:
+        parts = [float(p) for p in text.strip().split(":")]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds") from exc
+    if not parts or len(parts) > 3 or any(not math.isfinite(p) or p < 0 for p in parts):
         raise argparse.ArgumentTypeError(f"invalid time {text!r}; use h:mm:ss, mm:ss or seconds")
     seconds = 0.0
     for part in parts:
@@ -60,6 +63,8 @@ def percentile_for(seconds, percentiles):
 
 def time_for(percentile, percentiles):
     rows = sorted((float(k), float(v)) for k, v in percentiles.items() if v)
+    if not rows:
+        return math.nan
     if percentile <= rows[0][0]:
         return rows[0][1]
     if percentile >= rows[-1][0]:
@@ -73,23 +78,39 @@ def time_for(percentile, percentiles):
 def division(name):
     divisions = DATA["divisions"]
     if name not in divisions:
-        sys.exit(f"unknown division {name!r}; choose from: {', '.join(divisions)}")
+        raise ValueError(f"unknown division {name!r}; choose from: {', '.join(divisions)}")
     return divisions[name]
 
 
-def plan(args):
-    """Split a goal time across the 16 segments in proportion to the site's default model."""
+def allocate_plan(goal_seconds, transitions=65):
+    """Split a goal finish into 16 segment seconds (Roxzone held out separately).
+
+    Returns (alloc, workouts) where alloc is a list of integers aligned with
+    DATA['stations'] and workouts is the station count used for Roxzone.
+    """
     stations = DATA["stations"]
     workouts = sum(1 for s in stations if s["category"] == "station")
-    available = args.goal - workouts * args.transitions
+    if isinstance(transitions, bool) or not isinstance(transitions, int) or transitions < 0:
+        raise ValueError("transitions must be a non-negative integer")
+    available = goal_seconds - workouts * transitions
     if available <= 0:
-        sys.exit("goal must cover the transition allowance")
+        raise ValueError("goal must cover the transition allowance")
     weight = sum(s["defaultSeconds"] for s in stations)
     exact = [available * s["defaultSeconds"] / weight for s in stations]
     alloc = [math.floor(x) for x in exact]
     leftover = available - sum(alloc)
     for i in sorted(range(len(stations)), key=lambda i: (-(exact[i] - alloc[i]), i))[:leftover]:
         alloc[i] += 1
+    return alloc, workouts
+
+
+def plan(args):
+    """Split a goal time across the 16 segments in proportion to the site's default model."""
+    try:
+        alloc, workouts = allocate_plan(args.goal, args.transitions)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    stations = DATA["stations"]
     print(f"Goal {fmt(args.goal)} (transitions {args.transitions}s x {workouts} stations)")
     elapsed = 0
     for station, seconds in zip(stations, alloc):
@@ -101,14 +122,20 @@ def plan(args):
 
 
 def percentile(args):
-    div = division(args.division)
+    try:
+        div = division(args.division)
+    except ValueError as exc:
+        sys.exit(str(exc))
     p = percentile_for(args.time, div["finishPercentiles"])
     print(f"{fmt(args.time)} in {div['label']}: about top {round(p)}% of {div['results']:,} finishers")
     print(f"Explore the full distribution: {EXPLORER}")
 
 
 def station(args):
-    div = division(args.division)
+    try:
+        div = division(args.division)
+    except ValueError as exc:
+        sys.exit(str(exc))
     table_ = div["stationPercentiles"].get(args.station)
     if not table_:
         sys.exit(f"no data for {args.station!r}; ids: {', '.join(s['id'] for s in DATA['stations'])}")
@@ -119,7 +146,10 @@ def station(args):
 
 
 def target(args):
-    div = division(args.division)
+    try:
+        div = division(args.division)
+    except ValueError as exc:
+        sys.exit(str(exc))
     t = time_for(args.percentile, div["finishPercentiles"])
     print(f"Top {args.percentile:g}% in {div['label']}: finish in about {fmt(t)}")
     for st in DATA["stations"]:
